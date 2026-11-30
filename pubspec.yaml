@@ -1,0 +1,29 @@
+name: brandvault_app
+description: "BrandVault - digital brand asset management."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: any
+  supabase_flutter: any
+  file_picker: any
+  url_launcher: any
+  google_fonts: any
+
+  material_ui: any
+  qr_flutter: ^4.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: any
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
