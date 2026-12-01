@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../color_palette.dart';
 import '../expiry.dart';
+import '../image_hash.dart';
 import '../theme.dart';
 
 class UploadScreen extends StatefulWidget {
@@ -30,6 +31,8 @@ class _UploadScreenState extends State<UploadScreen> {
   PlatformFile? _picked;
   PaletteResult? _palette;
   DateTime? _expiry;
+  String? _hash;
+  List<Map<String, dynamic>> _matches = [];
   Uint8List? _bytes;
   bool _uploading = false;
   String? _error;
@@ -98,12 +101,17 @@ class _UploadScreenState extends State<UploadScreen> {
       final bytes = await file.readAsBytes();
       final guessed = _guessType(file.name);
       final palette = guessed == 'image' ? await extractPalette(bytes) : null;
+      final hash = guessed == 'image' ? await computeImageHash(bytes) : null;
+      final matches =
+          hash == null ? <Map<String, dynamic>>[] : await _findSimilar(hash);
       if (!mounted) return;
 
       setState(() {
         _picked = file;
         _bytes = bytes;
         _palette = palette;
+        _hash = hash;
+        _matches = matches;
         _type = _guessType(file.name);
         _error = null;
         if (_titleController.text.isEmpty) {
@@ -167,6 +175,7 @@ class _UploadScreenState extends State<UploadScreen> {
             'keywords': keywords,
             'palette': _palette?.hexColors,
             'color_tags': _palette?.tags,
+            'phash': _hash,
             'expires_at': _expiry == null ? null : dateToIso(_expiry!),
             'usage_notes': _notesController.text.trim(),
             'file_path': path,
@@ -217,6 +226,79 @@ class _UploadScreenState extends State<UploadScreen> {
                 ),
         ),
         child: Text(_expiry == null ? 'No expiry' : dateToIso(_expiry!)),
+      ),
+    );
+  }
+
+  // Compares the picked image with every image already in the vault.
+  Future<List<Map<String, dynamic>>> _findSimilar(String hash) async {
+    try {
+      final rows =
+          await _client.from('assets').select('title, phash, brands(name)');
+      final found = <Map<String, dynamic>>[];
+      for (final r in List<Map<String, dynamic>>.from(rows)) {
+        final other = r['phash'] as String?;
+        if (other == null || other.isEmpty) continue;
+        final distance = hashDistance(hash, other);
+        if (distance <= similarDistance) {
+          found.add({
+            'title': r['title'],
+            'brand': (r['brands'] as Map?)?['name'] ?? 'No brand',
+            'distance': distance,
+          });
+        }
+      }
+      found.sort(
+        (a, b) => (a['distance'] as int).compareTo(b['distance'] as int),
+      );
+      return found.take(3).toList();
+    } catch (_) {
+      return []; // If the check fails, just let the upload continue.
+    }
+  }
+
+  Widget _duplicateWarning() {
+    final likely = (_matches.first['distance'] as int) <= duplicateDistance;
+    final color = likely ? const Color(0xFFC62828) : AppColors.amber;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.content_copy, color: color, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  likely ? 'Likely duplicate found' : 'Similar images found',
+                  style: TextStyle(color: color, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final m in _matches)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                '"${m['title']}" (${m['brand']}) - '
+                '${similarityPercent(m['distance'] as int)}% similar',
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+          const SizedBox(height: 4),
+          const Text(
+            'You can still upload it if this is a different asset.',
+            style: TextStyle(color: Colors.black54, fontSize: 12),
+          ),
+        ],
       ),
     );
   }
@@ -279,6 +361,10 @@ class _UploadScreenState extends State<UploadScreen> {
                 const SizedBox(height: 16),
                 if (_palette != null) ...[
                   _palettePreview(_palette!),
+                  const SizedBox(height: 16),
+                ],
+                if (_matches.isNotEmpty) ...[
+                  _duplicateWarning(),
                   const SizedBox(height: 16),
                 ],
                 TextField(

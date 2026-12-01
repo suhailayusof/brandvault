@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../color_palette.dart';
 import '../expiry.dart';
+import '../image_hash.dart';
 import '../share_sheet.dart';
 import '../theme.dart';
 import 'edit_asset_screen.dart';
@@ -214,12 +215,14 @@ class _AssetDetailScreenState extends State<AssetDetailScreen> {
       // For images, also refresh the colour palette.
       final isImage = (_asset['asset_type'] as String?) == 'image';
       final palette = isImage ? await extractPalette(bytes) : null;
+      final hash = isImage ? await computeImageHash(bytes) : null;
       final rows = await _client
           .from('assets')
           .update({
             'file_path': path,
             if (palette != null) 'palette': palette.hexColors,
             if (palette != null) 'color_tags': palette.tags,
+            if (hash != null) 'phash': hash,
           })
           .eq('id', widget.asset['id'])
           .select();
@@ -304,6 +307,7 @@ class _AssetDetailScreenState extends State<AssetDetailScreen> {
     try {
       final bytes = await _client.storage.from('assets').download(_filePath);
       final result = await extractPalette(bytes);
+      final hash = await computeImageHash(bytes);
       if (result == null) {
         if (mounted) _snack('Could not read colours from this file.');
         return;
@@ -314,6 +318,7 @@ class _AssetDetailScreenState extends State<AssetDetailScreen> {
           .update({
             'palette': result.hexColors,
             'color_tags': result.tags,
+            if (hash != null) 'phash': hash,
           })
           .eq('id', widget.asset['id'])
           .select();

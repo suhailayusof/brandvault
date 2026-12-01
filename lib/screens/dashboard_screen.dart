@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../color_palette.dart';
 import '../expiry.dart';
+import '../image_hash.dart';
 import '../theme.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -15,6 +16,8 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   final _client = Supabase.instance.client;
   late Future<List<Map<String, dynamic>>> _future;
+  bool _analysing = false;
+  String _progress = '';
 
   @override
   void initState() {
@@ -26,7 +29,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final rows = await _client
         .from('assets')
         .select(
-            'title, asset_type, status, created_at, color_tags, expires_at, brands(name)')
+            'id, title, file_path, phash, asset_type, status, created_at, color_tags, expires_at, brands(name)')
         .order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(rows);
   }
@@ -276,6 +279,148 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  // Creates fingerprints (and colour palettes) for images that have none yet.
+  Future<void> _analyseAll(List<Map<String, dynamic>> todo) async {
+    setState(() {
+      _analysing = true;
+      _progress = '0 / ${todo.length}';
+    });
+
+    var done = 0;
+    var failed = 0;
+    for (final r in todo) {
+      try {
+        final bytes = await _client.storage
+            .from('assets')
+            .download(r['file_path'] as String);
+        final hash = await computeImageHash(bytes);
+        final palette = await extractPalette(bytes);
+        if (hash == null) {
+          failed++;
+        } else {
+          await _client.from('assets').update({
+            'phash': hash,
+            if (palette != null) 'palette': palette.hexColors,
+            if (palette != null) 'color_tags': palette.tags,
+          }).eq('id', r['id']);
+        }
+      } catch (_) {
+        failed++;
+      }
+      done++;
+      if (mounted) setState(() => _progress = '$done / ${todo.length}');
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _analysing = false;
+      _future = _load();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          failed == 0
+              ? 'All images analysed.'
+              : 'Done. $failed image(s) could not be analysed.',
+        ),
+      ),
+    );
+  }
+
+  // Lists pairs of images in the vault that look alike.
+  Widget _duplicateSection(List<Map<String, dynamic>> rows) {
+    final images = rows.where((r) => r['asset_type'] == 'image').toList();
+    final hashed = images
+        .where((r) => ((r['phash'] as String?) ?? '').isNotEmpty)
+        .toList();
+    final todo = images
+        .where((r) => ((r['phash'] as String?) ?? '').isEmpty)
+        .toList();
+
+    final pairs = <Map<String, dynamic>>[];
+    for (var i = 0; i < hashed.length; i++) {
+      for (var j = i + 1; j < hashed.length; j++) {
+        final d = hashDistance(
+          hashed[i]['phash'] as String,
+          hashed[j]['phash'] as String,
+        );
+        if (d <= similarDistance) {
+          pairs.add({
+            'a': hashed[i]['title'],
+            'b': hashed[j]['title'],
+            'distance': d,
+          });
+        }
+      }
+    }
+    pairs.sort(
+      (a, b) => (a['distance'] as int).compareTo(b['distance'] as int),
+    );
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.content_copy, color: AppColors.maroon),
+                const SizedBox(width: 8),
+                Text(
+                  'Possible duplicates',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${hashed.length} images checked'
+              '${todo.isEmpty ? '' : ', ${todo.length} not analysed yet'}.',
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            if (pairs.isEmpty && hashed.isNotEmpty)
+              const Text('No similar images found.'),
+            for (final p in pairs.take(10))
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.compare, color: AppColors.rose),
+                title: Text(
+                  '"${p['a']}" and "${p['b']}"',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${similarityPercent(p['distance'] as int)}% similar'
+                  '${(p['distance'] as int) <= duplicateDistance ? ' - likely duplicate' : ''}',
+                ),
+              ),
+            if (todo.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _analysing ? null : () => _analyseAll(todo),
+                icon: _analysing
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.search),
+                label: Text(
+                  _analysing
+                      ? 'Analysing $_progress'
+                      : 'Analyse ${todo.length} images',
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   // Lists assets that have expired or will expire within 30 days.
   Widget _attentionSection(
     List<Map<String, dynamic>> expired,
@@ -470,6 +615,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(height: 8),
                     _attentionSection(expired, soon),
+                    _duplicateSection(rows),
                     _barSection('Assets per brand', byBrand, total),
                     _barSection('Assets per type', byType, total),
                     _barSection('Assets per status', byStatus, total),
