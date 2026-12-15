@@ -1,11 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../color_palette.dart';
 import '../expiry.dart';
+import '../form_page.dart';
 import '../image_hash.dart';
 import '../theme.dart';
 
@@ -35,6 +37,8 @@ class _UploadScreenState extends State<UploadScreen> {
   List<Map<String, dynamic>> _matches = [];
   Uint8List? _bytes;
   bool _uploading = false;
+  double _progress = 0; // 0.0 to 1.0, shown in the bottom bar
+  String _step = '';
   String? _error;
 
   @override
@@ -50,6 +54,10 @@ class _UploadScreenState extends State<UploadScreen> {
     _notesController.dispose();
     super.dispose();
   }
+
+  // ---------------------------------------------------------------------
+  // Logic
+  // ---------------------------------------------------------------------
 
   Future<void> _loadLists() async {
     try {
@@ -141,6 +149,8 @@ class _UploadScreenState extends State<UploadScreen> {
 
     setState(() {
       _uploading = true;
+      _progress = 0.1;
+      _step = 'Uploading file...';
       _error = null;
     });
 
@@ -157,6 +167,13 @@ class _UploadScreenState extends State<UploadScreen> {
             _bytes!,
             fileOptions: FileOptions(contentType: _mime(_picked!.name)),
           );
+
+      if (mounted) {
+        setState(() {
+          _progress = 0.6;
+          _step = 'Saving details...';
+        });
+      }
 
       // 2. Save the details in the assets table
       final keywords = _keywordsController.text
@@ -183,6 +200,13 @@ class _UploadScreenState extends State<UploadScreen> {
           .select('id')
           .single();
 
+      if (mounted) {
+        setState(() {
+          _progress = 0.85;
+          _step = 'Finishing up...';
+        });
+      }
+
       // 3. Record this as version 1
       await _client.from('asset_versions').insert({
         'asset_id': inserted['id'],
@@ -207,27 +231,6 @@ class _UploadScreenState extends State<UploadScreen> {
       lastDate: DateTime(now.year + 10),
     );
     if (picked != null) setState(() => _expiry = picked);
-  }
-
-  Widget _expiryField() {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: _pickExpiry,
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: 'Expiry date (optional)',
-          prefixIcon: const Icon(Icons.event_outlined),
-          suffixIcon: _expiry == null
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.clear),
-                  tooltip: 'Remove date',
-                  onPressed: () => setState(() => _expiry = null),
-                ),
-        ),
-        child: Text(_expiry == null ? 'No expiry' : dateToIso(_expiry!)),
-      ),
-    );
   }
 
   // Compares the picked image with every image already in the vault.
@@ -257,15 +260,127 @@ class _UploadScreenState extends State<UploadScreen> {
     }
   }
 
+  // ---------------------------------------------------------------------
+  // Pieces of the screen
+  // ---------------------------------------------------------------------
+
+  TextStyle get _sub => GoogleFonts.poppins(fontSize: 13, color: AppColors.muted);
+
+  // Puts equal gaps between the given widgets.
+  List<Widget> _spaced(List<Widget> items, {double gap = 16}) {
+    return [
+      for (var i = 0; i < items.length; i++) ...[
+        if (i > 0) SizedBox(height: gap),
+        items[i],
+      ],
+    ];
+  }
+
+  Widget _fileCard() {
+    final hasFile = _picked != null;
+    final showImage = _type == 'image' && _bytes != null;
+
+    Widget zone;
+    if (showImage) {
+      zone = Image.memory(
+        _bytes!,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => Center(
+          child: Icon(Icons.image_outlined, size: 48, color: AppColors.accent),
+        ),
+      );
+    } else {
+      zone = Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: AppColors.surface.withValues(alpha: 0.75),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              hasFile
+                  ? Icons.insert_drive_file_outlined
+                  : Icons.cloud_upload_outlined,
+              size: 34,
+              color: AppColors.accent,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              hasFile ? _picked!.name : 'Click to choose a file',
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: _sub,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return FormCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FormSectionTitle(Icons.cloud_upload_outlined, 'File'),
+          const SizedBox(height: 12),
+          InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: _uploading ? null : _pickFile,
+            child: Container(
+              height: showImage ? 240 : 160,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [AppColors.blushLight, AppColors.blush],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: AppColors.accent.withValues(alpha: 0.25),
+                  width: 1.5,
+                ),
+              ),
+              child: zone,
+            ),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _uploading ? null : _pickFile,
+            icon: const Icon(Icons.attach_file),
+            label: Text(hasFile ? 'Change file' : 'Choose file'),
+          ),
+          if (hasFile && showImage)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _picked!.name,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _sub.copyWith(fontSize: 12),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _duplicateWarning() {
     final likely = (_matches.first['distance'] as int) <= duplicateDistance;
-    final color = likely ? const Color(0xFFC62828) : AppColors.amber;
+    final color = likely ? AppColors.danger : AppColors.amber;
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: color),
       ),
       child: Column(
@@ -294,9 +409,9 @@ class _UploadScreenState extends State<UploadScreen> {
               ),
             ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'You can still upload it if this is a different asset.',
-            style: TextStyle(color: Colors.black54, fontSize: 12),
+            style: TextStyle(color: AppColors.muted, fontSize: 12),
           ),
         ],
       ),
@@ -304,16 +419,10 @@ class _UploadScreenState extends State<UploadScreen> {
   }
 
   Widget _palettePreview(PaletteResult palette) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.sand),
-      ),
+    return FormCard(
       child: Row(
         children: [
-          const Icon(Icons.palette_outlined, color: AppColors.maroon),
+          Icon(Icons.palette_outlined, color: AppColors.accent),
           const SizedBox(width: 10),
           const Expanded(
             child: Text('Colours detected', overflow: TextOverflow.ellipsis),
@@ -334,146 +443,290 @@ class _UploadScreenState extends State<UploadScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _expiryField() {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: _pickExpiry,
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: 'Expiry date (optional)',
+          helperText:
+              'After this date the asset is flagged as expired and cannot be shared.',
+          prefixIcon: const Icon(Icons.event_outlined),
+          suffixIcon: _expiry == null
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.clear),
+                  tooltip: 'Remove date',
+                  onPressed: () => setState(() => _expiry = null),
+                ),
+        ),
+        child: Text(_expiry == null ? 'No expiry' : dateToIso(_expiry!)),
+      ),
+    );
+  }
+
+  Widget _detailsCard() {
     final campaignsForBrand =
         _campaigns.where((c) => c['brand_id'] == _brandId).toList();
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Upload asset')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _uploading ? null : _pickFile,
-                  icon: const Icon(Icons.attach_file),
-                  label: Text(
-                    _picked == null
-                        ? 'Choose file'
-                        : 'Selected: ${_picked!.name}',
-                  ),
+    return FormCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FormSectionTitle(Icons.description_outlined, 'Details'),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(
+              labelText: 'Title',
+              helperText: 'A short, clear name that people can search for.',
+            ),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<int>(
+            initialValue: _brandId,
+            decoration: const InputDecoration(
+              labelText: 'Brand',
+              helperText: 'The brand this asset belongs to.',
+            ),
+            items: [
+              for (final b in _brands)
+                DropdownMenuItem<int>(
+                  value: b['id'] as int,
+                  child: Text(b['name'] as String),
                 ),
-                const SizedBox(height: 16),
-                if (_palette != null) ...[
-                  _palettePreview(_palette!),
-                  const SizedBox(height: 16),
-                ],
-                if (_matches.isNotEmpty) ...[
-                  _duplicateWarning(),
-                  const SizedBox(height: 16),
-                ],
-                TextField(
-                  controller: _titleController,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                    border: OutlineInputBorder(),
-                  ),
+            ],
+            onChanged: (v) => setState(() {
+              _brandId = v;
+              _campaignId = null;
+            }),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<int>(
+            // The key resets this dropdown whenever the brand changes
+            key: ValueKey('campaign-$_brandId'),
+            initialValue: _campaignId,
+            decoration: const InputDecoration(
+              labelText: 'Campaign (optional)',
+              helperText: 'Only campaigns of the chosen brand are listed.',
+            ),
+            items: [
+              for (final c in campaignsForBrand)
+                DropdownMenuItem<int>(
+                  value: c['id'] as int,
+                  child: Text(c['name'] as String),
                 ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<int>(
-                  initialValue: _brandId,
-                  decoration: const InputDecoration(
-                    labelText: 'Brand',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final b in _brands)
-                      DropdownMenuItem<int>(
-                        value: b['id'] as int,
-                        child: Text(b['name'] as String),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() {
-                    _brandId = v;
-                    _campaignId = null;
-                  }),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<int>(
-                  // The key resets this dropdown whenever the brand changes
-                  key: ValueKey('campaign-$_brandId'),
-                  initialValue: _campaignId,
-                  decoration: const InputDecoration(
-                    labelText: 'Campaign (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final c in campaignsForBrand)
-                      DropdownMenuItem<int>(
-                        value: c['id'] as int,
-                        child: Text(c['name'] as String),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _campaignId = v),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  // The key updates this dropdown when a file sets the type
-                  key: ValueKey('type-$_type'),
-                  initialValue: _type,
-                  decoration: const InputDecoration(
-                    labelText: 'Type',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem<String>(
-                        value: 'image', child: Text('image')),
-                    DropdownMenuItem<String>(
-                        value: 'video', child: Text('video')),
-                    DropdownMenuItem<String>(
-                        value: 'document', child: Text('document')),
-                  ],
-                  onChanged: (v) => setState(() => _type = v ?? 'image'),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _keywordsController,
-                  decoration: const InputDecoration(
-                    labelText: 'Keywords (separate with commas)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _notesController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Usage notes',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _expiryField(),
-                const SizedBox(height: 16),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                FilledButton(
-                  onPressed: _uploading ? null : _upload,
-                  child: _uploading
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Upload'),
-                ),
-              ],
+            ],
+            onChanged: (v) => setState(() => _campaignId = v),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            // The key updates this dropdown when a file sets the type
+            key: ValueKey('type-$_type'),
+            initialValue: _type,
+            decoration: const InputDecoration(
+              labelText: 'Type',
+              helperText: 'Detected from the file. Change it if it is wrong.',
+            ),
+            items: const [
+              DropdownMenuItem<String>(value: 'image', child: Text('image')),
+              DropdownMenuItem<String>(value: 'video', child: Text('video')),
+              DropdownMenuItem<String>(
+                  value: 'document', child: Text('document')),
+            ],
+            onChanged: (v) => setState(() => _type = v ?? 'image'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _moreCard() {
+    return FormCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FormSectionTitle(Icons.tune, 'More information'),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _keywordsController,
+            decoration: const InputDecoration(
+              labelText: 'Keywords (separate with commas)',
+              helperText: 'Helps people find it, e.g. summer, banner, logo.',
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _notesController,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Usage notes',
+              helperText: 'Where and how this asset may be used.',
+            ),
+          ),
+          const SizedBox(height: 16),
+          _expiryField(),
+        ],
+      ),
+    );
+  }
+
+  // Progress shown in the bottom bar while the file uploads.
+  Widget _progressBar() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(_step, style: _sub.copyWith(fontSize: 12.5))),
+            Text(
+              '${(_progress * 100).round()}%',
+              style: _sub.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: _progress),
+            duration: const Duration(milliseconds: 500),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => LinearProgressIndicator(
+              value: value,
+              minHeight: 8,
+              color: AppColors.accent,
+              backgroundColor: AppColors.blush,
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  // Pinned to the bottom of the screen: errors, progress, Cancel and the main button.
+  Widget _actionBar() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: ErrorBanner(_error!),
+          ),
+        if (_uploading)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _progressBar(),
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _uploading ? null : () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                onPressed: _uploading ? null : _upload,
+                style: FilledButton.styleFrom(
+                  disabledBackgroundColor:
+                      AppColors.maroon.withValues(alpha: 0.75),
+                  disabledForegroundColor: Colors.white,
+                ),
+                child: _uploading
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
+                          SizedBox(width: 10),
+                          Text('Uploading...'),
+                        ],
+                      )
+                    : const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.cloud_upload_outlined, size: 20),
+                          SizedBox(width: 8),
+                          Text('Upload asset'),
+                        ],
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Build
+  // ---------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return FormPage(
+      title: 'Upload asset',
+      subtitle: 'Add a new file to your brand library.',
+      maxWidth: 1000,
+      bottomBar: _actionBar(),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 800;
+
+          // Left: the file, its colours and any duplicate warning.
+          final left = <Widget>[
+            _fileCard(),
+            if (_palette != null) _palettePreview(_palette!),
+            if (_matches.isNotEmpty) _duplicateWarning(),
+          ];
+
+          // Right: the details to fill in.
+          final right = <Widget>[
+            _detailsCard(),
+            _moreCard(),
+          ];
+
+          if (wide) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 4,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: _spaced(left),
+                  ),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  flex: 5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: _spaced(right),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _spaced([...left, ...right]),
+          );
+        },
       ),
     );
   }

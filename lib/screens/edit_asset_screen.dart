@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../expiry.dart';
+import '../form_page.dart';
+import '../theme.dart';
 
 class EditAssetScreen extends StatefulWidget {
   final Map<String, dynamic> asset;
@@ -56,6 +58,10 @@ class _EditAssetScreenState extends State<EditAssetScreen> {
     _notesController.dispose();
     super.dispose();
   }
+
+  // ---------------------------------------------------------------------
+  // Logic
+  // ---------------------------------------------------------------------
 
   Future<void> _loadLists() async {
     try {
@@ -146,6 +152,10 @@ class _EditAssetScreenState extends State<EditAssetScreen> {
     if (picked != null) setState(() => _expiry = picked);
   }
 
+  // ---------------------------------------------------------------------
+  // Pieces of the screen
+  // ---------------------------------------------------------------------
+
   Widget _expiryField() {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
@@ -153,6 +163,8 @@ class _EditAssetScreenState extends State<EditAssetScreen> {
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: 'Expiry date (optional)',
+          helperText:
+              'After this date the asset is flagged as expired and cannot be shared.',
           prefixIcon: const Icon(Icons.event_outlined),
           suffixIcon: _expiry == null
               ? null
@@ -167,129 +179,194 @@ class _EditAssetScreenState extends State<EditAssetScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _detailsCard() {
     final campaignsForBrand =
         _campaigns.where((c) => c['brand_id'] == _brandId).toList();
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Edit details')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 500),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextField(
-                        controller: _titleController,
-                        decoration: const InputDecoration(
-                          labelText: 'Title',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      DropdownButtonFormField<int>(
-                        initialValue: _brandId,
-                        decoration: const InputDecoration(
-                          labelText: 'Brand',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final b in _brands)
-                            DropdownMenuItem<int>(
-                              value: b['id'] as int,
-                              child: Text(b['name'] as String),
-                            ),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _brandId = v;
-                          _campaignId = null;
-                        }),
-                      ),
-                      const SizedBox(height: 16),
-                      DropdownButtonFormField<int>(
-                        // The key resets this dropdown whenever the brand changes
-                        key: ValueKey('campaign-$_brandId'),
-                        initialValue: _campaignId,
-                        decoration: const InputDecoration(
-                          labelText: 'Campaign (optional)',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final c in campaignsForBrand)
-                            DropdownMenuItem<int>(
-                              value: c['id'] as int,
-                              child: Text(c['name'] as String),
-                            ),
-                        ],
-                        onChanged: (v) => setState(() => _campaignId = v),
-                      ),
-                      const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        initialValue: _type,
-                        decoration: const InputDecoration(
-                          labelText: 'Type',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: const [
-                          DropdownMenuItem<String>(
-                              value: 'image', child: Text('image')),
-                          DropdownMenuItem<String>(
-                              value: 'video', child: Text('video')),
-                          DropdownMenuItem<String>(
-                              value: 'document', child: Text('document')),
-                        ],
-                        onChanged: (v) => setState(() => _type = v ?? _type),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _keywordsController,
-                        decoration: const InputDecoration(
-                          labelText: 'Keywords (separate with commas)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _notesController,
-                        maxLines: 3,
-                        decoration: const InputDecoration(
-                          labelText: 'Usage notes',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _expiryField(),
-                      const SizedBox(height: 16),
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Text(
-                            _error!,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+    return FormCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FormSectionTitle(Icons.description_outlined, 'Details'),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(
+              labelText: 'Title',
+              helperText: 'A short, clear name that people can search for.',
+            ),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<int>(
+            initialValue: _brandId,
+            decoration: const InputDecoration(
+              labelText: 'Brand',
+              helperText: 'The brand this asset belongs to.',
+            ),
+            items: [
+              for (final b in _brands)
+                DropdownMenuItem<int>(
+                  value: b['id'] as int,
+                  child: Text(b['name'] as String),
+                ),
+            ],
+            onChanged: (v) => setState(() {
+              _brandId = v;
+              _campaignId = null;
+            }),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<int>(
+            // The key resets this dropdown whenever the brand changes
+            key: ValueKey('campaign-$_brandId'),
+            initialValue: _campaignId,
+            decoration: const InputDecoration(
+              labelText: 'Campaign (optional)',
+              helperText: 'Only campaigns of the chosen brand are listed.',
+            ),
+            items: [
+              for (final c in campaignsForBrand)
+                DropdownMenuItem<int>(
+                  value: c['id'] as int,
+                  child: Text(c['name'] as String),
+                ),
+            ],
+            onChanged: (v) => setState(() => _campaignId = v),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            initialValue: _type,
+            decoration: const InputDecoration(
+              labelText: 'Type',
+              helperText: 'Images, videos or documents.',
+            ),
+            items: const [
+              DropdownMenuItem<String>(value: 'image', child: Text('image')),
+              DropdownMenuItem<String>(value: 'video', child: Text('video')),
+              DropdownMenuItem<String>(
+                  value: 'document', child: Text('document')),
+            ],
+            onChanged: (v) => setState(() => _type = v ?? _type),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _moreCard() {
+    return FormCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FormSectionTitle(Icons.tune, 'More information'),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _keywordsController,
+            decoration: const InputDecoration(
+              labelText: 'Keywords (separate with commas)',
+              helperText: 'Helps people find it, e.g. summer, banner, logo.',
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _notesController,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Usage notes',
+              helperText: 'Where and how this asset may be used.',
+            ),
+          ),
+          const SizedBox(height: 16),
+          _expiryField(),
+        ],
+      ),
+    );
+  }
+
+  // Pinned to the bottom of the screen: errors, Cancel and the main button.
+  Widget _actionBar() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: ErrorBanner(_error!),
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _saving ? null : () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                onPressed: _saving ? null : _save,
+                style: FilledButton.styleFrom(
+                  disabledBackgroundColor:
+                      AppColors.maroon.withValues(alpha: 0.75),
+                  disabledForegroundColor: Colors.white,
+                ),
+                child: _saving
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
                             ),
                           ),
-                        ),
-                      FilledButton(
-                        onPressed: _saving ? null : _save,
-                        child: _saving
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Text('Save changes'),
+                          SizedBox(width: 10),
+                          Text('Saving...'),
+                        ],
+                      )
+                    : const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check, size: 20),
+                          SizedBox(width: 8),
+                          Text('Save changes'),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
               ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Build
+  // ---------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return FormPage(
+      title: 'Edit details',
+      subtitle: widget.asset['title'] as String,
+      maxWidth: 720,
+      bottomBar: _loading ? null : _actionBar(),
+      child: _loading
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 60),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _detailsCard(),
+                const SizedBox(height: 16),
+                _moreCard(),
+              ],
             ),
     );
   }
